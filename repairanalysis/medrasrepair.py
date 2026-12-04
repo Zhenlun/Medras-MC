@@ -42,6 +42,11 @@ from . import medrasparser
 from . import misrepaircalculator as calcMR 
 from . import analyzeAberrations
 
+#part of Zhenlun's code
+from . import standardDnaRepair
+import io
+from contextlib import redirect_stdout
+
 # Input parameters common to different processes
 sigma = 0.04187 # Misrepair range, as fraction of nuclear radius
 maxExposures = 1000  # Maximum exposures per file to simulate
@@ -106,7 +111,7 @@ def listAcentricSizes(baseChromosomes, finalChromosomes,pos=0.5):
 			acentrics.append(theSize)
 	print('\t'.join(map(str, sorted(acentrics))))
 
-def misrepairSpectrum(fileData, header, fileName):
+def misrepairSpectrum(fileData, header, fileName, capture_output=False):
 	allBreaks, scaledSigma, meanE, complexity, complexitySd, dose, emptySets = fileData
 	radius = scaledSigma/sigma
 
@@ -127,6 +132,11 @@ def misrepairSpectrum(fileData, header, fileName):
 	fullFrags = []
 	allChroms = []
 	allRings = []
+
+	#part of Zhenlun's code
+	repair_result = []
+	captured_logs = []
+
 	for m,breakList in enumerate(allBreaks):
 		if m>=maxExposures:
 			break
@@ -135,10 +145,20 @@ def misrepairSpectrum(fileData, header, fileName):
 															chromSizes = chromSizes, repairFailure=repairFailure)
 		trimMisrep, trimRemBreaks = prepareDamage(misrepList, remBreaks, baseChromosomes)
 
-		chroms, rings, frags = analyzeAberrations.doRepair(baseChromosomes, trimMisrep, 
-			                        remBreaks = trimRemBreaks, index=m, breaks=len(breakList)//2, 
-			                        baseBreaks=breakList, plot = doPlot, allFragments=allFragments, 
-			                        outFile = fileName+str(m)+'.png')
+		#Zhenlun modified here
+		(chroms, rings, frags), log = capture_stdout(
+			analyzeAberrations.doRepair,
+			baseChromosomes, trimMisrep, 
+			remBreaks = trimRemBreaks, index=m, 
+			breaks=len(breakList)//2, baseBreaks=breakList, 
+			plot = doPlot, allFragments=allFragments, 
+			outFile = fileName+str(m)+'.png',
+			enable=capture_output
+		)
+		
+		if capture_output:
+					repair_result.append([baseChromosomes, chroms, rings])
+					captured_logs.append(log)
 
 		frags = [f+[m] for f in frags]
 		fullFrags += frags
@@ -146,6 +166,10 @@ def misrepairSpectrum(fileData, header, fileName):
 		allRings = allRings + rings 
 	if listAcentrics:
 		listAcentricSizes(baseChromosomes, allChroms+allRings)
+
+	#Zhenlun modified here
+	if capture_output:
+		return repair_result, captured_logs
 
 	return None
 
@@ -408,6 +432,24 @@ def trackBreaks(fileData,header,fileName):
 	retString = "\t".join(map(str,[fileName,totalTracks,totalBreaks,totalBreaks/totalTracks]))
 	return retString
 
+
+
+
+#Part of Zhenlun's code
+def capture_stdout(func, *args, enable=False, **kwargs):
+    if not enable:
+        return func(*args, **kwargs), None
+
+    f = io.StringIO()
+    with redirect_stdout(f):
+        result = func(*args, **kwargs)
+    return result, f.getvalue()
+
+def Spectrum_SDR(fileData, header, fileName):
+	repair_results, captured_logs = misrepairSpectrum(fileData, header, fileName, True)
+	standardDnaRepair.medras_bridge(repair_results, header, fileName, captured_logs)
+	return None
+
 ###################
 #
 # Simulation wrapper
@@ -419,7 +461,8 @@ def repairSimulation(folder, analysisFunction='Fidelity', verbose=False):
 				  ['Spectrum',  misrepairSpectrum],
 				  ['DSBSeparation',dsbSeparation],
 				  ['DSBRadial',    radialDSBs],
-				  ['TrackBreaks',  trackBreaks] ]
+				  ['TrackBreaks',  trackBreaks],
+				  ['SpectrumSDR',  Spectrum_SDR] ]
 	summaries=[]
 	timeSummary = []
 
