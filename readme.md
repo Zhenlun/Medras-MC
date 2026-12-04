@@ -1,4 +1,8 @@
 
+This fork is a modification of Medras-MC that include the Standard DNA Repair extension. The extension work as of November 2026.
+
+
+
 # Medras-MC
 
 This is a Monte Carlo implementation of the MEDRAS (Mechanistic DNA Repair and Survival) model. This model simulates the response of cells to DNA damage following ionising radiation exposure, including DNA repair kinetics, accuracy of repair, and resulting cell fate. 
